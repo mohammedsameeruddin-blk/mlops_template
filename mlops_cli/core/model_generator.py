@@ -59,9 +59,15 @@ class ModelFileGenerator:
         return matches[0]["functions"]["kwargs"]["outputs"]["file"]
 
     def generate(self, model: str) -> tuple[list[Path], list[Path]]:
-        training_outputs = self._file_outputs(self.training_dir / "splitter.yml", "train_test_split")
-        retraining_outputs = self._file_outputs(self.retraining_dir / "splitter.yml", "train_test_split")
-        inference_outputs = self._file_outputs(self.inference_dir / "prepare_input.yml", "prepare_input_data")
+        training_outputs = self._file_outputs(
+            self.training_dir / "splitter.yml", "train_test_split"
+        )
+        retraining_outputs = self._file_outputs(
+            self.retraining_dir / "splitter.yml", "train_test_split"
+        )
+        inference_outputs = self._file_outputs(
+            self.inference_dir / "prepare_input.yml", "prepare_input_data"
+        )
         context = {
             "project": self.project_name,
             "model": model,
@@ -74,7 +80,13 @@ class ModelFileGenerator:
             "retraining_test_data": retraining_outputs["test"],
             "inference_data": inference_outputs["data"],
         }
-        for key in ("training_train_data", "training_test_data", "retraining_train_data", "retraining_test_data", "inference_data"):
+        for key in (
+            "training_train_data",
+            "training_test_data",
+            "retraining_train_data",
+            "retraining_test_data",
+            "inference_data",
+        ):
             if not isinstance(context[key], str) or not context[key]:
                 raise ValueError(f"{key} must be a non-empty output file path")
 

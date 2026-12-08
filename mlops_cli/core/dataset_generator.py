@@ -175,12 +175,18 @@ class DatasetFileGenerator:
         inputs = kwargs["inputs"]
         source_type = kwargs["source_data_type"]
         if source_type not in ("file", "databricks_table"):
-            raise ValueError(f"Unsupported feature source {source_type!r} in {existing_yml_path}")
+            raise ValueError(
+                f"Unsupported feature source {source_type!r} in {existing_yml_path}"
+            )
         for source in ("databricks_table", "file"):
             config = inputs.get(source)
-            if not isinstance(config, dict) or not isinstance(config.get("features"), dict):
+            if not isinstance(config, dict) or not isinstance(
+                config.get("features"), dict
+            ):
                 if source == source_type:
-                    raise ValueError(f"Missing {source} features in {existing_yml_path}")
+                    raise ValueError(
+                        f"Missing {source} features in {existing_yml_path}"
+                    )
                 continue
             features = config["features"]
             for dataset_name, dataset_value in rendered_data[source].items():
