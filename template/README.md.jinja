@@ -70,9 +70,9 @@ one DataFrame and produce one data file and one scalar pipeline path. Multi-inpu
 actions require a DS class that accepts the dictionary. The updated DS scaffold
 provides a project-specific `merge_inputs` hook for this purpose. Use separate
 actions for independent pipelines.
-The separately maintained `mlops-cli` dataset templates may still emit legacy
-scalar paths; those continue to work, but must be updated separately to emit
-the new named layout.
+The updated `mlops-cli` generates named dataset mappings and requires an MLOps
+runtime that supports them. Existing projects using older scalar-only scripts
+must upgrade those scripts before using the updated CLI.
 
 Intermediate files default to CSV. Parquet is also supported by using `.parquet`
 consistently at every producer and consumer, including splitter, training and

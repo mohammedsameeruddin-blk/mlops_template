@@ -136,5 +136,10 @@ mlops_<project_name>/
 
 | Version | Notes |
 |---|---|
+| `v1.2.0` | Named inputs, CSV/Parquet handoffs, optional chronological splitting, and drift improvements. Prediction drift is disabled by default and requires genuine reference predictions when enabled. Review existing drift configurations when upgrading. |
 | `v1.1.0` | `train.py` refactored: `_RunContext` dataclass + extracted handler functions; DS package bundled with MLflow model via `code_paths` + filtered `pip_requirements` |
 | `v1.0.0` | Initial release — restructured template, naming validation, `copier update` support |
+
+Generated projects install `mlops-cli` separately from the `feature/cli_support`
+branch; the template tag does not pin the CLI version. Refresh and review the
+project lockfile when updating the CLI.
