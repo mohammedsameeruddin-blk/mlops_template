@@ -38,7 +38,7 @@ actions:
         target_data_type: file
         inputs:
           # --- FILE MODE (alternative) ---
-          # Uncomment this block and comment out databricks_table below to read
+          # Replace the placeholder file block below with this example to read
           # feature CSVs from Volumes instead of the Feature Store.
           # file:
           #   features:
@@ -51,6 +51,11 @@ actions:
           #     test_size: 0.2
           #     random_state: 42
           #     stratify: <target>
+          #     # Optional chronological holdout instead of the random split:
+          #     # time_data:
+          #     #   time_split: true
+          #     #   date_col: <date_column>
+          #     #   validation_days: 15
           file:
             pipeline:
           # --- DATABRICKS TABLE MODE (default) ---
@@ -71,6 +76,11 @@ actions:
               # TODO: Replace with the label/target column for stratified splitting.
               # Set to null to disable stratification (e.g., for regression tasks).
               stratify: <target>
+              # Optional chronological holdout instead of the random split:
+              # time_data:
+              #   time_split: true
+              #   date_col: <date_column>
+              #   validation_days: 15
         outputs:
           # currently supports file/databricks_table
           file:

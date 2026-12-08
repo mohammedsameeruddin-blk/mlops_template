@@ -13,8 +13,8 @@
 #      INCOMING inference data (the distribution to compare against).
 #      Example: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.{{ dataset_keyword }}_incoming_features"
 #
-#   3. Set reference.predictions_table if you have training-time scores stored
-#      separately; otherwise leave null (prediction drift uses the inference table).
+#   #  3. Set reference.predictions_table only if genuine training/reference
+#      prediction scores are stored separately. Leave null when disabled.
 #
 # TODO (optional):
 #   - Adjust p_val thresholds (default 0.05 for KS/chi-sq tests).
@@ -42,17 +42,19 @@ actions:
         detectors:
           data_drift:
             enable: true
-            # KS test for numerical features, chi-square for categorical (via alibi-detect TabularDrift).
+            # KS tests for numerical features (via alibi-detect TabularDrift).
             method: tabular_drift
             p_val: 0.05
             # Multiple-testing correction: bonferroni (conservative) | fdr (less strict with many features)
             correction: bonferroni
             feature_columns:
-              # "any" detects drift on all columns. Replace with a list of column names to restrict.
+              # "any" selects numeric columns, including numeric IDs. Prefer an explicit list.
               - any
+            # Exclude labels, identifiers or other columns that should not be monitored.
+            ignore_columns: []
 
           prediction_drift:
-            enable: true
+            enable: false
             method: ks_test
             p_val: 0.05
             # TODO: Change to the actual prediction score column name in your predictions table.
@@ -67,7 +69,8 @@ actions:
           # TODO: Set to the Feature Store table used as the TRAINING data baseline.
           # This is typically MODEL_CATALOG_SCHEMA.<dataset_keyword>_features.
           feature_table: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.<train_features>"
-          # Set if training-time prediction scores are stored separately; otherwise null.
+          # Prediction drift requires genuine training/reference scores.
+          # Never use a split of current predictions as a synthetic baseline.
           predictions_table: null
 
         current:
@@ -75,7 +78,9 @@ actions:
           # This is typically MODEL_CATALOG_SCHEMA.<dataset_keyword>_incoming_features.
           feature_table: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.<test_incoming_features>"
           # Predictions table written by the inference pipeline — usually no change needed.
-          predictions_table: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.{{ model }}_predictions"
+          # Configure an existing genuine prediction baseline before enabling
+          # prediction_drift; do not use a split of current predictions.
+          predictions_table: null
 
         thresholds:
           # Informational: percentage of drifted features that flags the model as needing attention.
@@ -84,3 +89,4 @@ actions:
           severity_minor: 0.10
           # Drift score >= severity_major → "major" alert severity (may trigger retraining).
           severity_major: 0.25
+          # Scores between the midpoint of these thresholds and severity_major are "moderate".

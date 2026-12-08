@@ -1,9 +1,11 @@
+from importlib import import_module
 from pathlib import Path
 
 import pandas as pd
 from loguru import logger
 from sklearn.model_selection import train_test_split as sk_train_test_split
 
+from {{ project }}.common.data.data_io import read_frame
 from {{ project }}.common.utils.feature_utils import (
     get_data_feature_version,
 )
@@ -55,6 +57,7 @@ class DataOperations:
                 .table(data_table)
             )
             df = spark_df.toPandas()  # converting to pandas for compatability
+            df.attrs = {}
             dfs.append(df)
 
         if not dfs:
@@ -89,7 +92,7 @@ class DataOperations:
             )
             params[feature_name] = {"feature_data": str(data_path)}
             logger.info(f"Reading feature '{feature_name}' from {data_path}")
-            df = pd.read_csv(data_path)
+            df = read_frame(data_path)
             dfs.append(df)
 
         if not dfs:
@@ -112,8 +115,24 @@ class DataOperations:
             merged_df, params, data_inputs = self.merge_feature_files()
         elif self.source_type == "databricks_table":
             merged_df, params, data_inputs = self.merge_feature_tables()
+        else:
+            raise ValueError(f"Unsupported split source type: {self.source_type}")
 
         split_conf = data_inputs["split"]
+        time_data = split_conf.get("time_data", {"time_split": False})
+        model_config_path = self.config.get("model_config_path")
+        if model_config_path:
+            module_name, attribute = model_config_path.split(":")
+            model_config = getattr(import_module(module_name), attribute)
+            time_data = model_config["model_params"]["time_data"]
+        if time_data.get("time_split", False):
+            train_df, test_df = self._split_by_date(merged_df, time_data)
+            return {
+                "merged": merged_df,
+                "train": train_df,
+                "test": test_df,
+                "params": params,
+            }
         test_size = split_conf.get("test_size", 0.2)
         random_state = split_conf.get("random_state", None)
         stratify_col = split_conf.get("stratify", None)
@@ -142,3 +161,21 @@ class DataOperations:
             "test": test_df,
             "params": params,
         }
+
+    @staticmethod
+    def _split_by_date(df, time_data):
+        date_col = time_data["date_col"]
+        days = time_data["validation_days"]
+        if not isinstance(days, int) or isinstance(days, bool) or days < 1:
+            raise ValueError("validation_days must be a positive integer")
+        result = df.copy()
+        result[date_col] = pd.to_datetime(result[date_col], errors="raise")
+        if result.empty or result[date_col].isna().any():
+            raise ValueError("Time splitting requires rows with non-null dates")
+        result = result.sort_values(date_col, kind="stable").reset_index(drop=True)
+        cutoff = result[date_col].max().normalize() - pd.Timedelta(days=days - 1)
+        train_df = result.loc[result[date_col] < cutoff].copy()
+        test_df = result.loc[result[date_col] >= cutoff].copy()
+        if train_df.empty or test_df.empty:
+            raise ValueError("Insufficient history for the requested time holdout")
+        return train_df, test_df

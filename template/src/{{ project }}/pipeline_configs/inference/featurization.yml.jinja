@@ -39,7 +39,8 @@ actions:
           # currently supports file/databricks_table
           file:
             # Incoming preprocessed data — produced by the inference preprocess step.
-            data: /data/preprocessing/{{ dataset_keyword }}_incoming.csv
+            data:
+              {{ dataset_keyword }}: /data/preprocessing/{{ dataset_keyword }}_incoming.csv
             # The pipeline .pkl filename is matched by artifact_role tag from MLflow.
             # Value here must match the filename used at training time.
             pipeline: {{ dataset_keyword }}_features.pkl
@@ -48,7 +49,8 @@ actions:
           # currently supports file/databricks_table
           file:
             # Transformed feature CSV fed into inference/prepare_input.yml.
-            data: /data/featurization/{{ dataset_keyword }}_incoming.csv
+            data:
+              {{ dataset_keyword }}: /data/featurization/{{ dataset_keyword }}_incoming.csv
             pipeline: /data/featurization/{{ dataset_keyword }}_features.pkl
           databricks_table:
             # Inference-time Feature Store table (separate from the training table).

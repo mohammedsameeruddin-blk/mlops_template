@@ -29,14 +29,18 @@ actions:
         inputs:
           # currently supports file/databricks_table
           file:
+            # Volume path to the input data file for this dataset keyword.
             data:
+              {{ dataset_keyword }}: "<path/to/data/file>"
             pipeline:
           # Reads from the retraining staging table written by retraining/data.yml.
-          databricks_table: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.{{ dataset_keyword }}_raw_data"
+          databricks_table:
+            {{ dataset_keyword }}: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.{{ dataset_keyword }}_raw_data"
         outputs:
           # currently supports file/databricks_table
           file:
             # Cleaned CSV consumed by retraining/featurization.yml.
-            data: /data/preprocessing/{{ dataset_keyword }}.csv
+            data:
+              {{ dataset_keyword }}: /data/preprocessing/{{ dataset_keyword }}.csv
             pipeline:
           databricks_table:

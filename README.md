@@ -2,6 +2,11 @@
 
 A [Copier](https://copier.readthedocs.io/) template for bootstrapping MLOps projects at Blackstraw. It provides a standardised project scaffold covering data extraction, preprocessing, featurization, training, inference, serving, promotion, retraining, and drift monitoring — orchestrated via Databricks workflows.
 
+Generated projects use named dataset mappings for extraction, preprocessing and
+featurization, and retain one pipeline artifact per featurization action. The
+generated README documents multi-input DS compatibility, CSV/Parquet, optional
+chronological splitting, and the reference predictions required for drift.
+
 ## Requirements
 
 - [Copier](https://copier.readthedocs.io/) v9+

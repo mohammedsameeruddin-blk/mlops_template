@@ -13,7 +13,6 @@ from typing import Any
 
 import joblib
 import mlflow
-import pandas as pd
 import skops.io as sio
 from loguru import logger
 from mlflow.models import infer_signature
@@ -25,6 +24,7 @@ try:
 except ImportError:  # pragma: no cover
     DBUtils = None
 
+from {{ project }}.common.data.data_io import read_frame, write_frame
 from {{ project }}.common.model.explainability import model_explain
 from {{ project }}.common.utils.audit_utils import write_to_audit_table
 from {{ project }}.common.utils.config_utils import (
@@ -77,7 +77,6 @@ def _handle_train_test_split(
         mlflow.log_param(key="features_info", value=json.dumps(feature_params))
 
     if target_type == "file":
-        # TODO: output should always be csv, but we can extend this later
         for key, df in [("merged", merged_df), ("train", train_df), ("test", test_df)]:
             rel = target_info[key].lstrip("/")
             out_dir = ctx.base_output_dir / "/".join(rel.split("/")[:-1])
@@ -85,13 +84,15 @@ def _handle_train_test_split(
             out_path = ctx.base_output_dir / rel
             logger.info(f"Writing {key} data output to {out_dir}")
             mlflow.log_param(key=f"target_{key}_file_path", value=out_path)
-            df.to_csv(out_path, index=False)
+            write_frame(df, out_path)
+    else:
+        raise ValueError(f"Unsupported split output type: {target_type}")
 
 
 def _handle_hyperparameter_tuning(ctx: _RunContext, cls, func_kwargs: dict) -> None:
     source_info = func_kwargs["inputs"]["file"]
     train_data_path = ctx.base_output_dir / source_info["train"]["data"].lstrip("/")
-    train_df = pd.read_csv(filepath_or_buffer=train_data_path, sep=",")
+    train_df = read_frame(train_data_path)
 
     hyper_obj = cls(train_df=train_df)
     tuning_results = hyper_obj.run()
@@ -127,7 +128,7 @@ def _handle_hyperparameter_tuning(ctx: _RunContext, cls, func_kwargs: dict) -> N
 def _handle_model_evaluation(ctx: _RunContext, cls, func_kwargs: dict) -> None:
     source_info = func_kwargs["inputs"]["file"]
     train_data_path = ctx.base_output_dir / source_info["train"]["data"].lstrip("/")
-    train_df = pd.read_csv(filepath_or_buffer=train_data_path, sep=",")
+    train_df = read_frame(train_data_path)
 
     # TODO: read from hyper results from experiment not from the bundle path
     tuning_results_path = (
@@ -183,16 +184,10 @@ def _handle_model_training(
     ctx: _RunContext, cls, func_conf: dict, func_kwargs: dict
 ) -> str:
     source_info = func_kwargs["inputs"]["file"]
-    train_df = pd.read_csv(
-        filepath_or_buffer=ctx.base_output_dir
-        / source_info["train"]["data"].lstrip("/"),
-        sep=",",
+    train_df = read_frame(
+        ctx.base_output_dir / source_info["train"]["data"].lstrip("/")
     )
-    test_df = pd.read_csv(
-        filepath_or_buffer=ctx.base_output_dir
-        / source_info["test"]["data"].lstrip("/"),
-        sep=",",
-    )
+    test_df = read_frame(ctx.base_output_dir / source_info["test"]["data"].lstrip("/"))
 
     # TODO: read from best_model_params results from experiment not from the bundle path
     if ctx.stage_name == "retraining":
