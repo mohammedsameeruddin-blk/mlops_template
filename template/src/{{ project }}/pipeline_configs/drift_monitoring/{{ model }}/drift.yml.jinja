@@ -80,7 +80,7 @@ actions:
           # Predictions table written by the inference pipeline — usually no change needed.
           # Configure an existing genuine prediction baseline before enabling
           # prediction_drift; do not use a split of current predictions.
-          predictions_table: null
+          predictions_table: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.{{ model }}_predictions"
 
         thresholds:
           # Informational: percentage of drifted features that flags the model as needing attention.
