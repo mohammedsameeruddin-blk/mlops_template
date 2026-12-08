@@ -6,7 +6,6 @@ from pathlib import Path
 
 import joblib
 import mlflow
-import pandas as pd
 from loguru import logger
 from mlflow.tracking import MlflowClient
 from pyspark.sql import SparkSession
@@ -16,6 +15,7 @@ try:
 except ImportError:  # pragma: no cover
     DBUtils = None
 
+from {{ project }}.common.data.data_io import read_frame, write_frame
 from {{ project }}.common.utils.audit_utils import write_to_audit_table
 from {{ project }}.common.utils.config_utils import (
     load_project_config,
@@ -36,7 +36,7 @@ def load_class(class_path: str):
 
 def load_data_from_file(spark, file_path):
     logger.info(f"Loading data from file: {file_path}")
-    df = pd.read_csv(file_path, sep=",")
+    df = read_frame(file_path)
     return df
 
 
@@ -213,7 +213,7 @@ def main(spark):
                             mlflow.log_param(
                                 key="target_file_path", value=merge_data_path
                             )
-                            merged_df.to_csv(merge_data_path, index=False)
+                            write_frame(merged_df, merge_data_path)
                         else:
                             pass
 

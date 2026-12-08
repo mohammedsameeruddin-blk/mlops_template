@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from loguru import logger
 
+_SEVERITY_RANK = {"none": 0, "minor": 1, "moderate": 2, "major": 3}
+
 
 def get_retraining_job_id(job_name: str) -> str:
     from databricks.sdk import WorkspaceClient
@@ -81,8 +83,14 @@ class DriftEvaluator:
             drift_types = (
                 model_rows.loc[model_rows["is_drift"], "drift_type"].unique().tolist()
             )
-            severity = model_rows.loc[model_rows["is_drift"], "severity"].mode()
-            top_severity = severity.iloc[0] if not severity.empty else "none"
+            severity = model_rows.loc[
+                model_rows["is_drift"] & model_rows["feature_name"].ne("overall"),
+                "severity",
+            ]
+            invalid = [value for value in severity if value not in _SEVERITY_RANK]
+            if invalid:
+                raise ValueError(f"Invalid drift severity values: {invalid}")
+            top_severity = max(severity, key=_SEVERITY_RANK.__getitem__, default="none")
             model_summaries[model] = {
                 "has_drift": has_drift,
                 "drift_types": drift_types,

@@ -11,7 +11,7 @@ def send_gchat_failure(
     error_message: str,
     run_url: str,
 ):
-    if webhook_url is None:
+    if not webhook_url:
         logger.warning("No webhook URL provided, skipping Google Chat notification")
         return
 
@@ -74,7 +74,7 @@ def send_gchat_inference_success(
     run_url: str,
     experiment_url: str | None = None,
 ):
-    if webhook_url is None:
+    if not webhook_url:
         logger.warning("No webhook URL provided, skipping Google Chat notification")
         return
 
@@ -136,7 +136,7 @@ def send_gchat_training_success(
     run_url: str,
     experiment_url: str | None = None,
 ):
-    if webhook_url is None:
+    if not webhook_url:
         logger.warning("No webhook URL provided, skipping Google Chat notification")
         return
 
@@ -197,7 +197,7 @@ def send_gchat_serving_success(
     run_url: str,
     experiment_url: str | None = None,
 ):
-    if webhook_url is None:
+    if not webhook_url:
         logger.warning("No webhook URL provided, skipping Google Chat notification")
         return
 
@@ -263,7 +263,7 @@ def send_gchat_promotion_success(
     run_url: str,
     experiment_url: str | None = None,
 ):
-    if webhook_url is None:
+    if not webhook_url:
         logger.warning("No webhook URL provided, skipping Google Chat notification")
         return
 
@@ -333,7 +333,7 @@ def send_gchat_drift_summary(
     run_url: str,
     experiment_url: str | None = None,
 ):
-    if webhook_url is None:
+    if not webhook_url:
         logger.warning("No webhook URL provided, skipping Google Chat notification")
         return
 

@@ -1,31 +1,36 @@
 from loguru import logger
 
+from .data_io import named_paths
+
 
 def data_helper(spark, config):
     source_type = config.get("source_data_type")
-
-    flag = False
+    if config.get("target_data_type") != "databricks_table":
+        raise ValueError("Extraction currently supports only databricks_table outputs")
     if source_type == "databricks_table":
-        table_name = config.get("inputs")["databricks_table"]
-        df_table = spark.sql(f"SELECT * FROM {table_name}")
-        logger.info(f"Table read successfully - `{table_name}`.")
-        flag = True
+        sources = named_paths(config["inputs"]["databricks_table"], "table inputs")
     elif source_type == "file":
-        file_info = config.get("inputs")["file"]
-        file_path = file_info["data"]
-        df_table = spark.read.format("csv").option("header", "true").load(file_path)
-        logger.info(f"File read successfully - `{file_path}`.")
-        flag = True
+        sources = named_paths(config["inputs"]["file"]["data"], "file inputs")
     else:
-        message = "Supports only `databricks_table` and `file` as of now."
-        logger.error(message)
-        raise ValueError(message)
-
-    if flag:
-        target_info = config.get("outputs")
-        target_table = target_info["databricks_table"]
-        df_table.write.format("delta").mode("overwrite").saveAsTable(f"{target_table}")
-        logger.info(f"Source data written successfully - `{target_table}`")
+        raise ValueError(f"Unsupported extraction source: {source_type}")
+    targets = named_paths(config["outputs"]["databricks_table"], "table outputs")
+    if set(sources) != set(targets):
+        raise ValueError("Extraction input and output names must match")
+    if len(set(targets.values())) != len(targets):
+        raise ValueError("Extraction output tables must be unique")
+    for key, path in sources.items():
+        if source_type == "databricks_table":
+            frame = spark.table(path)
+        else:
+            suffix = path.lower().rsplit(".", 1)[-1]
+            if suffix == "csv":
+                frame = spark.read.format("csv").option("header", "true").load(path)
+            elif suffix == "parquet":
+                frame = spark.read.format("parquet").load(path)
+            else:
+                raise ValueError(f"Unsupported extraction file format: {path}")
+        frame.write.format("delta").mode("overwrite").saveAsTable(targets[key])
+        logger.info(f"Source '{key}' written successfully to `{targets[key]}`")
 
     return True
 

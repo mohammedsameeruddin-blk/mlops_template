@@ -2,6 +2,11 @@
 
 A [Copier](https://copier.readthedocs.io/) template for bootstrapping MLOps projects at Blackstraw. It provides a standardised project scaffold covering data extraction, preprocessing, featurization, training, inference, serving, promotion, retraining, and drift monitoring — orchestrated via Databricks workflows.
 
+Generated projects use named dataset mappings for extraction, preprocessing and
+featurization, and retain one pipeline artifact per featurization action. The
+generated README documents multi-input DS compatibility, CSV/Parquet, optional
+chronological splitting, and the reference predictions required for drift.
+
 ## Requirements
 
 - [Copier](https://copier.readthedocs.io/) v9+
@@ -131,5 +136,10 @@ mlops_<project_name>/
 
 | Version | Notes |
 |---|---|
+| `v1.2.0` | Named inputs, CSV/Parquet handoffs, optional chronological splitting, and drift improvements. Prediction drift is disabled by default and requires genuine reference predictions when enabled. Review existing drift configurations when upgrading. |
 | `v1.1.0` | `train.py` refactored: `_RunContext` dataclass + extracted handler functions; DS package bundled with MLflow model via `code_paths` + filtered `pip_requirements` |
 | `v1.0.0` | Initial release — restructured template, naming validation, `copier update` support |
+
+Generated projects install `mlops-cli` separately from the `feature/cli_support`
+branch; the template tag does not pin the CLI version. Refresh and review the
+project lockfile when updating the CLI.

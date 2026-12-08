@@ -16,6 +16,12 @@ try:
 except ImportError:  # pragma: no cover
     DBUtils = None
 
+from {{ project }}.common.data.data_io import (
+    data_argument,
+    named_paths,
+    read_inputs,
+    write_outputs,
+)
 from {{ project }}.common.utils.audit_utils import write_to_audit_table
 from {{ project }}.common.utils.config_utils import (
     load_project_config,
@@ -31,12 +37,6 @@ def load_class(class_path: str):
     module_path, class_name = class_path.split(":")
     module = importlib.import_module(module_path)
     return getattr(module, class_name)
-
-
-def load_data_from_file(spark, file_path):
-    logger.info(f"Loading data from file: {file_path}")
-    df = pd.read_csv(file_path, sep=",")
-    return df
 
 
 def log_params_with_prefix(params: dict, prefix: str):
@@ -91,11 +91,11 @@ def get_training_feature_pipeline(experiment_id, pipeline_file, local_path):
             artifact_path = artifact.path
             artifact_file_name = artifact_path.split("/")[-1]
             if artifact_file_name == pipeline_file:
-                client.download_artifacts(
+                downloaded_path = client.download_artifacts(
                     run_id=run_id, path=artifact_path, dst_path=local_path
                 )
-                logger.info(f"Featurization artifact saved in - `{local_path}`")
-                return local_path
+                logger.info(f"Featurization artifact saved in - `{downloaded_path}`")
+                return downloaded_path
 
     raise FileNotFoundError(
         f"Featurization pipeline '{pipeline_file}' not found in training featurization artifacts for experiment '{experiment_id}'."
@@ -187,20 +187,12 @@ def main(spark):
                         key="source_data_type",
                         value=source_type,
                     )
-                    if source_type == "databricks_table":
-                        source_table_name = func_kwargs["inputs"]["databricks_table"]
-                        mlflow.log_param(
-                            key=source_type,
-                            value=source_table_name,
-                        )
-                    else:
-                        # file
-                        source_info = func_kwargs["inputs"]["file"]
-                        input_path = os.path.join(
-                            root_path, stage_name, source_info["data"].lstrip("/")
-                        )
-                        df = load_data_from_file(spark=spark, file_path=input_path)
-                        log_params_with_prefix(params=source_info, prefix="source.file")
+                    frames = read_inputs(spark, func_kwargs, root_path, stage_name)
+                    df = data_argument(
+                        frames, func_kwargs.get("data_input_mode", "auto")
+                    )
+                    source_info = func_kwargs["inputs"]["file"]
+                    mlflow.log_param("source_data_names", ",".join(frames))
 
                     # Target logging
                     target_type = func_kwargs.get("target_data_type")
@@ -208,19 +200,19 @@ def main(spark):
                         key="target_data_type",
                         value=target_type,
                     )
-                    if target_type == "databricks_table":
-                        mlflow.log_param(
-                            key="target",
-                            value=func_kwargs["outputs"]["databricks_table"],
+                    if target_type != "file":
+                        raise ValueError(
+                            "Featurization currently supports only file outputs"
                         )
-                    else:
-                        # file
-                        target_info = func_kwargs["outputs"]["file"]
-                        log_params_with_prefix(params=target_info, prefix="target.file")
+                    target_info = func_kwargs["outputs"]["file"]
+                    if len(named_paths(target_info["data"], "feature outputs")) != 1:
+                        raise ValueError(
+                            "A featurization action requires exactly one data output"
+                        )
+                    log_params_with_prefix(params=target_info, prefix="target.file")
 
                     # Prepare features for inference
                     if target_type == "file":
-                        # TODO: output should always be csv, but we can extend this later
                         base_output_dir = os.path.join(root_path, stage_name)
                         base_output_dir = Path(base_output_dir)
 
@@ -232,16 +224,21 @@ def main(spark):
                         training_experiment_id = get_experiment_details(
                             spark, experiments_table=func_kwargs["experiment_details"]
                         )
-                        get_training_feature_pipeline(
-                            experiment_id=training_experiment_id,
-                            pipeline_file=source_info["pipeline"],
-                            local_path=pl_output_path,
+                        feature_pipeline_path = Path(
+                            get_training_feature_pipeline(
+                                experiment_id=training_experiment_id,
+                                pipeline_file=source_info["pipeline"],
+                                local_path=pl_output_path,
+                            )
                         )
                         # Load the features from pkl
-                        feature_pipeline_path = pl_output_path / source_info["pipeline"]
                         feature_pipeline = joblib.load(feature_pipeline_path)
                         # Transform the data
                         output_df = feature_pipeline.transform(df=df)
+                        if not isinstance(output_df, pd.DataFrame):
+                            raise TypeError(
+                                "Featurization must return a pandas DataFrame"
+                            )
                         mlflow.log_param(
                             key="target_pipeline_path", value=feature_pipeline_path
                         )
@@ -250,19 +247,9 @@ def main(spark):
                             artifact_path="featurization",
                         )
 
-                        file_output_dir = "/".join(
-                            target_info["data"].split("/")[:-1]
-                        ).lstrip("/")
-                        output_path = base_output_dir / file_output_dir
-                        output_path.mkdir(parents=True, exist_ok=True)
-                        features_data_path = base_output_dir / target_info[
-                            "data"
-                        ].lstrip("/")
-                        logger.info(f"Writing data output to {output_path}")
-                        mlflow.log_param(
-                            key="target_file_path", value=features_data_path
+                        write_outputs(
+                            output_df, target_info["data"], root_path, stage_name
                         )
-                        output_df.to_csv(features_data_path, index=False)
 
                         ## write as feature store
                         spark_df = spark.createDataFrame(output_df)

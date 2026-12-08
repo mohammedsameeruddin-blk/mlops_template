@@ -26,11 +26,14 @@ actions:
         inputs:
           # currently supports file/databricks_table
           file:
+            # Volume path to the input data file for this dataset keyword.
             data:
+              {{ dataset_keyword }}: "<path/to/data/file>"
             pipeline:
           # TODO: Replace <catalog.schema.table> with your raw source table name.
           # This is the table that load_data() will read from.
-          databricks_table: <catalog.schema.table>
+          databricks_table:
+            {{ dataset_keyword }}: <catalog.schema.table>
         outputs:
           # The raw data is written to this staging table for downstream steps.
           # The table name is auto-derived from MODEL_CATALOG_SCHEMA and dataset_keyword.
@@ -38,4 +41,5 @@ actions:
           file:
             data:
             pipeline:
-          databricks_table: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.{{ dataset_keyword }}_raw_data"
+          databricks_table:
+            {{ dataset_keyword }}: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.{{ dataset_keyword }}_raw_data"

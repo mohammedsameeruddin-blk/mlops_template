@@ -1,0 +1,93 @@
+from pathlib import Path
+
+import pandas as pd
+
+
+def named_paths(value, label):
+    """Normalize legacy scalar paths and validate named paths."""
+    if isinstance(value, str) and value:
+        return {"data": value}
+    if not isinstance(value, dict) or not value:
+        raise ValueError(
+            f"{label} must be a non-empty path or mapping of names to paths"
+        )
+    if any(
+        not isinstance(k, str) or not k or not isinstance(v, str) or not v
+        for k, v in value.items()
+    ):
+        raise ValueError(f"{label} must contain non-empty names and paths")
+    return value
+
+
+def stage_path(root_path, stage_name, relative_path):
+    return Path(root_path) / stage_name / relative_path.lstrip("/")
+
+
+def read_frame(path):
+    suffix = Path(path).suffix.lower()
+    if suffix == ".csv":
+        return pd.read_csv(path)
+    if suffix == ".parquet":
+        return pd.read_parquet(path)
+    raise ValueError(f"Unsupported data file format: {path}")
+
+
+def write_frame(frame, path):
+    path = Path(path)
+    if path.suffix.lower() not in {".csv", ".parquet"}:
+        raise ValueError(f"Unsupported data file format: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.suffix.lower() == ".csv":
+        frame.to_csv(path, index=False)
+    else:
+        frame.to_parquet(path, index=False)
+
+
+def read_inputs(spark, kwargs, root_path, stage_name):
+    source_type = kwargs["source_data_type"]
+    if source_type == "file":
+        paths = named_paths(kwargs["inputs"]["file"]["data"], "file inputs")
+        return {
+            key: read_frame(stage_path(root_path, stage_name, path))
+            for key, path in paths.items()
+        }
+    if source_type == "databricks_table":
+        tables = named_paths(kwargs["inputs"]["databricks_table"], "table inputs")
+        result = {}
+        for key, table in tables.items():
+            frame = spark.table(table).toPandas()
+            frame.attrs = {}
+            result[key] = frame
+        return result
+    raise ValueError(f"Unsupported input source: {source_type}")
+
+
+def data_argument(frames, mode="auto"):
+    """Keep legacy single-frame classes working; support named multi-input classes."""
+    if mode == "mapping":
+        return frames
+    if mode == "auto":
+        return next(iter(frames.values())) if len(frames) == 1 else frames
+    raise ValueError(f"Unsupported data_input_mode: {mode}")
+
+
+def write_outputs(output, paths, root_path, stage_name):
+    paths = named_paths(paths, "file outputs")
+    if isinstance(output, pd.DataFrame):
+        if len(paths) != 1:
+            raise ValueError("A single DataFrame requires exactly one output path")
+        frames = {next(iter(paths)): output}
+    elif isinstance(output, dict):
+        if set(output) != set(paths):
+            raise ValueError(
+                "Output DataFrame names must match configured output paths"
+            )
+        frames = output
+    else:
+        raise TypeError("Output must be a DataFrame or a mapping of DataFrames")
+    if any(not isinstance(frame, pd.DataFrame) for frame in frames.values()):
+        raise TypeError("All named outputs must be pandas DataFrames")
+    if len(set(paths.values())) != len(paths):
+        raise ValueError("Output paths must be unique")
+    for key, path in paths.items():
+        write_frame(frames[key], stage_path(root_path, stage_name, path))

@@ -31,14 +31,18 @@ actions:
         inputs:
           # currently supports file/databricks_table
           file:
+            # Volume path to the input data file for this dataset keyword.
             data:
+              {{ dataset_keyword }}: "<path/to/data/file>"
             pipeline:
           # TODO: Replace with the source table for retraining data.
-          databricks_table: <catalog.schema.table>
+          databricks_table:
+            {{ dataset_keyword }}: <catalog.schema.table>
         outputs:
           # currently supports file/databricks_table
           file:
             data:
             pipeline:
           # Overwrites the training staging table — retraining uses the same table name by design.
-          databricks_table: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.{{ dataset_keyword }}_raw_data"
+          databricks_table:
+            {{ dataset_keyword }}: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.{{ dataset_keyword }}_raw_data"

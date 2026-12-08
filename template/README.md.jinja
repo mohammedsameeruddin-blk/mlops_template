@@ -52,6 +52,43 @@ mlops_{{ project }}/
 
 ## The Six Pipelines
 
+### Data contracts and file formats
+
+Extraction, preprocessing and featurization use named datasets, even for one
+dataset. Under `inputs.file.data` and preprocessing `outputs.file.data`, use
+`name: /data/path.csv`; put table names directly under `databricks_table`.
+Extraction input and output names must match. Select either files or tables per
+action with `source_data_type`; mixing the two in one action is not supported.
+Legacy scalar paths and table names remain accepted.
+
+Preprocessing receives a DataFrame for one input by default, or a dictionary
+of names to DataFrames for multiple inputs. Set `data_input_mode: mapping` to
+always receive a dictionary. The DS preprocessor must return one DataFrame for
+one output path, or a dictionary whose keys match all configured output paths.
+Featurization follows the same input convention, but each action must return
+one DataFrame and produce one data file and one scalar pipeline path. Multi-input
+actions require a DS class that accepts the dictionary. The updated DS scaffold
+provides a project-specific `merge_inputs` hook for this purpose. Use separate
+actions for independent pipelines.
+The updated `mlops-cli` generates named dataset mappings and requires an MLOps
+runtime that supports them. Existing projects using older scalar-only scripts
+must upgrade those scripts before using the updated CLI.
+
+Intermediate files default to CSV. Parquet is also supported by using `.parquet`
+consistently at every producer and consumer, including splitter, training and
+inference configurations. Raw extraction files can be CSV or Parquet. Spark
+DataFrame attributes are cleared when converting to pandas for file persistence.
+
+Random train/test splitting remains the default. To hold out the last N calendar
+days, set `time_data.time_split: true`, `time_data.date_col`, and
+`time_data.validation_days` under the selected source's `split` configuration.
+All rows on a date stay together; insufficient history or null dates fail.
+Alternatively set `model_config_path: package.module:CONFIG` in the splitter
+kwargs to use `CONFIG["model_params"]["time_data"]` instead of the YAML setting;
+when specified, it takes precedence over YAML. The model config is not needed
+for the splitter if `time_data` is configured in YAML, but evaluation and tuning
+may still need their own time-aware validation settings.
+
 ### Training — `wf_{{ project }}_training`
 
 ```
@@ -76,7 +113,7 @@ Featurization here uses **transform-only** (no fit) — it downloads the feature
 
 ### Retraining — `wf_{{ project }}_retraining`
 
-Identical structure to training. When `stage_name == retraining`, the training script reads the best hyperparameters from the previous training run's `best_model_params.json` artifact, skipping the tuning step. Triggered automatically by drift evaluation when `auto_trigger.enable: true`.
+Identical structure to training. When `stage_name == retraining`, the training script reads the best hyperparameters from the previous training run's `best_model_params.json` artifact, skipping the tuning step. Automatic triggering is disabled by default; enable `auto_trigger.enable` only after validating retraining behavior.
 
 ### Serving — `wf_{{ project }}_serving`
 
@@ -104,9 +141,17 @@ Three built-in detectors (all configurable in `drift.yml`):
 
 | Detector | Method | What it checks |
 |---|---|---|
-| `data_drift` | TabularDrift (KS / chi-sq via alibi-detect) | Feature distribution shift |
-| `prediction_drift` | KSDrift | Prediction score distribution shift |
+| `data_drift` | TabularDrift (numeric KS via alibi-detect) | Feature distribution shift |
+| `prediction_drift` | KSDrift | Prediction score distribution shift (disabled until a genuine reference baseline is configured) |
 | `data_quality` | Custom null-rate + range checks | Data quality degradation |
+
+Select numeric drift features explicitly or use `ignore_columns` to exclude
+labels and identifiers. Numeric values must be finite. Feature decisions use
+the configured multiple-testing correction. Prediction drift requires real
+reference scores in `reference.predictions_table`; it does not split current
+predictions into a synthetic baseline or reuse the feature table as scores.
+Severity is `none`, `minor`, `moderate`, or `major`, with `moderate` starting
+at the midpoint between the configured minor and major thresholds.
 
 Results land in `MODEL_CATALOG_SCHEMA.{{ project }}_drift_results`. Configure `auto_trigger.enable: true` in `evaluate.yml` to automatically kick off the retraining pipeline on drift.
 

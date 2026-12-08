@@ -18,7 +18,7 @@ class DriftResult:
     p_value: float | None
     threshold: float
     is_drift: bool
-    severity: str  # none | minor | major
+    severity: str  # none | minor | moderate | major
     checked_at: datetime = field(default_factory=lambda: datetime.now(tz=timezone.utc))
 
     def to_dict(self) -> dict:
@@ -41,6 +41,8 @@ def _compute_severity(
 ) -> str:
     if score >= major_threshold:
         return "major"
+    if score >= (minor_threshold + major_threshold) / 2:
+        return "moderate"
     if score >= minor_threshold:
         return "minor"
     return "none"
@@ -49,7 +51,7 @@ def _compute_severity(
 class DataDriftDetector:
     """
     Detects feature distribution drift using alibi-detect TabularDrift.
-    Handles numerical features with KS test and categorical with chi-square automatically.
+    Uses KS tests for the selected numerical features.
     """
 
     def __init__(
@@ -59,32 +61,52 @@ class DataDriftDetector:
         feature_columns: list | None = None,
         severity_minor: float = 0.1,
         severity_major: float = 0.25,
+        ignore_columns: list[str] | None = None,
     ):
         self.p_val = p_val
         self.correction = correction
         self.feature_columns = feature_columns or ["any"]
+        self.ignore_columns = ignore_columns or []
         self.severity_minor = severity_minor
         self.severity_major = severity_major
         self._detector = None
 
     def _select_columns(self, df: pd.DataFrame) -> pd.DataFrame:
+        df = df.drop(columns=self.ignore_columns, errors="ignore")
         if len(self.feature_columns) == 1 and self.feature_columns[0].lower() == "any":
             return df
-        cols = [c for c in self.feature_columns if c in df.columns]
-        if not cols:
-            logger.warning(
-                "None of the configured feature_columns found in data; using all columns."
+        missing = [c for c in self.feature_columns if c not in df.columns]
+        if missing:
+            raise ValueError(
+                f"Configured drift features missing from reference: {missing}"
             )
-            return df
-        return df[cols]
+        return df[self.feature_columns]
 
     def fit(self, reference_df: pd.DataFrame) -> None:
         from alibi_detect.cd import TabularDrift
 
         ref = self._select_columns(reference_df)
+        if ref.empty:
+            raise ValueError("Reference drift features must be non-empty")
+        try:
+            numeric_ref = ref.astype(float)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"Reference drift features must be numeric: {exc}"
+            ) from exc
+        nonfinite = [
+            column
+            for column in numeric_ref.columns
+            if not np.isfinite(numeric_ref[column].to_numpy(dtype=float)).all()
+        ]
+        if nonfinite:
+            raise ValueError(
+                "Reference drift features contain null or non-finite values in columns: "
+                + ", ".join(nonfinite)
+            )
         self._reference_columns = list(ref.columns)
         self._detector = TabularDrift(
-            x_ref=ref.values.astype(float),
+            x_ref=numeric_ref.values,
             p_val=self.p_val,
             correction=self.correction,
         )
@@ -96,7 +118,25 @@ class DataDriftDetector:
         if self._detector is None:
             raise RuntimeError("Call fit() before detect().")
 
-        cur = current_df[self._reference_columns].astype(float)
+        missing = [c for c in self._reference_columns if c not in current_df.columns]
+        if missing:
+            raise ValueError(f"Current data is missing drift features: {missing}")
+        try:
+            cur = current_df[self._reference_columns].astype(float)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Current drift features must be numeric: {exc}") from exc
+        if cur.empty:
+            raise ValueError("Current drift features must be non-empty")
+        nonfinite = [
+            column
+            for column in cur.columns
+            if not np.isfinite(cur[column].to_numpy(dtype=float)).all()
+        ]
+        if nonfinite:
+            raise ValueError(
+                "Current drift features contain null or non-finite values in columns: "
+                + ", ".join(nonfinite)
+            )
         preds = self._detector.predict(
             cur.values,
             drift_type="batch",
@@ -106,6 +146,10 @@ class DataDriftDetector:
 
         results = []
         feature_data = preds["data"]
+        corrected_threshold = feature_data["threshold"]
+        if np.ndim(corrected_threshold):
+            corrected_threshold = 0.0
+        corrected_threshold = float(corrected_threshold)
 
         for i, col in enumerate(self._reference_columns):
             score = float(feature_data["distance"][i])
@@ -114,7 +158,9 @@ class DataDriftDetector:
                 if feature_data.get("p_val") is not None
                 else None
             )
-            is_drift = pval is not None and pval < self.p_val
+            if not np.isfinite(score) or pval is None or not np.isfinite(pval):
+                raise ValueError(f"Invalid drift statistics for feature '{col}'")
+            is_drift = pval < corrected_threshold
             severity = _compute_severity(
                 score, self.severity_minor, self.severity_major
             )
@@ -126,14 +172,14 @@ class DataDriftDetector:
                     feature_name=col,
                     drift_score=score,
                     p_value=pval,
-                    threshold=self.p_val,
+                    threshold=corrected_threshold,
                     is_drift=is_drift,
                     severity=severity,
                 )
             )
 
         overall_score = float(np.mean([r.drift_score for r in results]))
-        overall_drift = sum(1 for r in results if r.is_drift) > 0
+        overall_drift = bool(feature_data["is_drift"])
         overall_severity = _compute_severity(
             overall_score, self.severity_minor, self.severity_major
         )
@@ -145,7 +191,7 @@ class DataDriftDetector:
                 feature_name="overall",
                 drift_score=overall_score,
                 p_value=None,
-                threshold=self.p_val,
+                threshold=corrected_threshold,
                 is_drift=overall_drift,
                 severity=overall_severity,
             )
@@ -362,11 +408,12 @@ class DriftOrchestrator:
                         feature_columns=dd_cfg.get("feature_columns", ["any"]),
                         severity_minor=severity_minor,
                         severity_major=severity_major,
+                        ignore_columns=dd_cfg.get("ignore_columns", []),
                     ),
                 )
             )
 
-        if detector_cfg.get("prediction_drift", {}).get("enable", True):
+        if detector_cfg.get("prediction_drift", {}).get("enable", False):
             pd_cfg = detector_cfg["prediction_drift"]
             self._detectors.append(
                 (
@@ -396,6 +443,7 @@ class DriftOrchestrator:
         self._ref_feature_table: str = ref_cfg.get("feature_table", "")
         self._cur_feature_table: str = cur_cfg.get("feature_table", "")
         self._cur_predictions_table: str | None = cur_cfg.get("predictions_table")
+        self._ref_predictions_table: str | None = ref_cfg.get("predictions_table")
 
     def _load_reference_features(self) -> pd.DataFrame:
         logger.info(f"Loading reference features from: {self._ref_feature_table}")
@@ -413,6 +461,14 @@ class DriftOrchestrator:
             return None
         logger.info(f"Loading current predictions from: {self._cur_predictions_table}")
         return self.spark.read.table(self._cur_predictions_table).toPandas()
+
+    def _load_reference_predictions(self) -> pd.DataFrame | None:
+        if not self._ref_predictions_table:
+            return None
+        logger.info(
+            f"Loading reference predictions from: {self._ref_predictions_table}"
+        )
+        return self.spark.read.table(self._ref_predictions_table).toPandas()
 
     def _write_results(self, results: list[DriftResult], job_run_id: str) -> None:
         checked_at = str(datetime.now(tz=timezone.utc))
@@ -449,41 +505,48 @@ class DriftOrchestrator:
         cur_predictions = self._load_current_predictions()
 
         if cur_features.empty:
-            logger.warning(
-                f"[{self.model_name}] No current feature data found; skipping drift check."
+            raise ValueError(
+                f"[{self.model_name}] No current feature data for drift check"
             )
-            return False
 
         all_results: list[DriftResult] = []
 
         for dtype, detector in self._detectors:
             if dtype == "prediction_drift":
                 if cur_predictions is None or cur_predictions.empty:
-                    logger.warning(
-                        f"[{self.model_name}] No prediction data; skipping prediction drift."
+                    raise ValueError(
+                        f"[{self.model_name}] No current prediction data for drift check"
                     )
-                    continue
                 score_col = detector.score_column
-                if score_col not in ref_features.columns:
-                    scores = (
-                        cur_predictions[score_col].dropna().values
-                        if score_col in cur_predictions.columns
-                        else None
+                ref_predictions = self._load_reference_predictions()
+                if ref_predictions is None or ref_predictions.empty:
+                    raise ValueError(
+                        "Prediction drift requires a genuine reference.predictions_table; "
+                        "current prediction values cannot be used as their own baseline"
                     )
-                    if scores is None or len(scores) < 20:
-                        logger.warning(
-                            f"[{self.model_name}] Insufficient prediction scores for drift check."
-                        )
-                        continue
-                    mid = len(scores) // 2
-                    detector.fit(scores[:mid])
-                    results = detector.detect(
-                        cur_predictions.iloc[mid:], self.model_name
+                baseline = ref_predictions
+                if (
+                    score_col not in baseline.columns
+                    or score_col not in cur_predictions.columns
+                ):
+                    raise ValueError(
+                        f"Prediction drift requires '{score_col}' in both reference and current predictions"
                     )
-                else:
-                    ref_scores = ref_features[score_col].dropna().values
-                    detector.fit(ref_scores)
-                    results = detector.detect(cur_predictions, self.model_name)
+                ref_scores = baseline[score_col].dropna().astype(float).values
+                current_scores = (
+                    cur_predictions[score_col].dropna().astype(float).values
+                )
+                if (
+                    len(ref_scores) < 2
+                    or len(current_scores) < 2
+                    or not np.isfinite(ref_scores).all()
+                    or not np.isfinite(current_scores).all()
+                ):
+                    raise ValueError(
+                        "Prediction drift requires at least two finite scores in each dataset"
+                    )
+                detector.fit(ref_scores)
+                results = detector.detect(cur_predictions, self.model_name)
                 all_results.extend(results)
             elif dtype == "data_quality":
                 detector.fit(ref_features)
@@ -511,11 +574,7 @@ class DriftOrchestrator:
         if all_results:
             self._write_results(all_results, job_run_id)
 
-        drift_flags = [
-            r.is_drift
-            for r in all_results
-            if r.feature_name == "overall" or r.drift_type == "prediction_drift"
-        ]
+        drift_flags = [r.is_drift for r in all_results]
         has_drift = any(drift_flags)
         logger.info(f"[{self.model_name}] Overall drift detected: {has_drift}")
         return has_drift
