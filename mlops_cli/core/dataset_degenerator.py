@@ -1,4 +1,5 @@
 from pathlib import Path
+
 from ruamel.yaml import YAML
 
 
@@ -66,17 +67,13 @@ class DatasetFileDegenerator:
         if not actions:
             return
 
-        features = (
-            actions[0]
-            .get("functions", {})
-            .get("kwargs", {})
-            .get("inputs", {})
-            .get("databricks_table", {})
-            .get("features", {})
-        )
-
-        if features and dataset_name in features:
-            del features[dataset_name]
+        inputs = actions[0].get("functions", {}).get("kwargs", {}).get("inputs", {})
+        for source in ("databricks_table", "file"):
+            config = inputs.get(source)
+            if isinstance(config, dict):
+                features = config.get("features")
+                if isinstance(features, dict) and dataset_name in features:
+                    del features[dataset_name]
 
         with yml_path.open("w", encoding="utf-8") as f:
             self.yaml.dump(data, f)

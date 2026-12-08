@@ -11,7 +11,7 @@
 #   - BatchScoring (run() → loads @champion model + scaler, scores input data,
 #                   returns a predictions DataFrame)
 #
-# Input:  merged_input.csv produced by inference/prepare_input step
+# Input:  merged input produced by inference/prepare_input step
 # Output: {{ model }}_predictions Delta table
 # =============================================================================
 
@@ -24,7 +24,7 @@ actions:
     enable: true
     functions:
       # TODO: Replace <ds_project> with the actual DS package name.
-      # DS team implements: run() → loads @champion model, scores merged_input.csv,
+      # DS team implements: run() → loads @champion model, scores the merged input,
       # returns a predictions DataFrame written to the output Delta table.
       class_path: <ds_project>.models.{{ model }}.inference.scoring:BatchScoring
       kwargs:
@@ -38,7 +38,7 @@ actions:
           # currently supports file/databricks_table
           file:
             # Merged feature input produced by the prepare_input step.
-            data: /data/input_preparation/merged_input.csv
+            data: {{ inference_data | tojson }}
             # Scaler artifact saved during training — filename must match the training output.
             pipeline: scaler.pkl
           databricks_table:

@@ -1,7 +1,10 @@
+from io import StringIO
 from pathlib import Path
+
 from jinja2 import Environment, FileSystemLoader
 from ruamel.yaml import YAML
-from io import StringIO
+
+from mlops_cli.core.config_utils import experiment_tracking_table
 
 
 class DatasetFileGenerator:
@@ -40,6 +43,9 @@ class DatasetFileGenerator:
         context = {
             "dataset_keyword": dataset_name,
             "project": self.project_name,
+            "experiment_details": experiment_tracking_table(
+                self.yaml, self.inference_dir / "featurization.yml"
+            ),
         }
 
         updated_files: list[Path] = []
@@ -161,20 +167,25 @@ class DatasetFileGenerator:
         # Load rendered feature YAML
         rendered_data = self.yaml.load(StringIO(rendered_content))
 
-        new_datasets = rendered_data.get("databricks_table", {})
-
         actions = data.get("actions", [])
         if not actions:
             raise ValueError(f"No actions defined in {existing_yml_path}")
 
-        features = actions[0]["functions"]["kwargs"]["inputs"][
-            "databricks_table"
-        ].setdefault("features", {})
-
-        # Merge datasets safely
-        for dataset_name, dataset_value in new_datasets.items():
-            if dataset_name not in features:
-                features[dataset_name] = dataset_value
+        kwargs = actions[0]["functions"]["kwargs"]
+        inputs = kwargs["inputs"]
+        source_type = kwargs["source_data_type"]
+        if source_type not in ("file", "databricks_table"):
+            raise ValueError(f"Unsupported feature source {source_type!r} in {existing_yml_path}")
+        for source in ("databricks_table", "file"):
+            config = inputs.get(source)
+            if not isinstance(config, dict) or not isinstance(config.get("features"), dict):
+                if source == source_type:
+                    raise ValueError(f"Missing {source} features in {existing_yml_path}")
+                continue
+            features = config["features"]
+            for dataset_name, dataset_value in rendered_data[source].items():
+                if dataset_name not in features:
+                    features[dataset_name] = dataset_value
 
         # Write YAML back
         with existing_yml_path.open("w", encoding="utf-8") as f:

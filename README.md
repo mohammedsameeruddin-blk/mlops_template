@@ -38,6 +38,18 @@ mlops-cli add-dataset /path/to/project --dataset-name <name>
 |---|---|---|---|
 | `--dataset-name` | `-d` | Yes | Name of the new dataset |
 
+Generated actions use named file/table data mappings, even for one dataset.
+They require a project using the updated MLOps template runtime; older
+single-scalar-only preprocessing and featurization scripts must be upgraded.
+Extraction input and output keys must match; add multiple sources within an
+action when the DS preprocessor supports them. Each featurization action writes
+one data file and one scalar PKL path; separate datasets have separate actions.
+Defaults use CSV; change producer and consumer paths consistently for Parquet.
+When a splitter or inference input has configured file features, the new file
+feature is added there as well as to configured Feature Store features. Set
+merge keys and source type for the project; the CLI does not change split
+settings or enable chronological splitting automatically.
+
 ---
 
 ### `remove-dataset`
@@ -84,6 +96,16 @@ mlops-cli add-model /path/to/project --model-name <name>
 - `workflow_jobs/wf_<project>_promotion.yml`
 
 > `pipeline_configs/drift_monitoring/data.yml` is created on the first model add if it does not already exist.
+
+The new model reads train/test and inference paths from the existing split and
+input-preparation outputs (CSV or Parquet). Prediction drift is disabled by
+default: configure genuine reference scores and current predictions before
+enabling it. Select appropriate finite numeric features and exclude labels or
+identifiers as needed. A chronological MLOps split does not automatically make
+DS model tuning and evaluation time-aware.
+Dataset inference and model tracking use the existing inference featurization
+experiment table. If multiple different tables are configured, resolve that
+ambiguity before adding a dataset or model.
 
 ---
 

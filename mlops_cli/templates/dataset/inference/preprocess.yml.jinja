@@ -17,13 +17,16 @@ actions:
           # currently supports file/databricks_table
           file:
             data:
+              {{ dataset_keyword }}: "<path/to/data/file>"
             pipeline:
           # Reads from the incoming staging table written by inference/data.yml.
-          databricks_table: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.{{ dataset_keyword }}_incoming_raw_data"
+          databricks_table:
+            {{ dataset_keyword }}: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.{{ dataset_keyword }}_incoming_raw_data"
         outputs:
           # currently supports file/databricks_table
           file:
             # Cleaned CSV consumed by inference/featurization.yml.
-            data: /data/preprocessing/{{ dataset_keyword }}_incoming.csv
+            data:
+              {{ dataset_keyword }}: /data/preprocessing/{{ dataset_keyword }}_incoming.csv
             pipeline:
           databricks_table:

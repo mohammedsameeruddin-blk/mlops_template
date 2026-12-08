@@ -1,6 +1,9 @@
 from pathlib import Path
+
 from jinja2 import Environment, FileSystemLoader
 from ruamel.yaml import YAML
+
+from mlops_cli.core.config_utils import experiment_tracking_table
 
 
 class ModelFileGenerator:
@@ -46,7 +49,35 @@ class ModelFileGenerator:
         self.yaml.indent(mapping=2, sequence=4, offset=2)
         self.yaml.width = 4096
 
+    def _file_outputs(self, path: Path, action_name: str) -> dict:
+        with path.open("r", encoding="utf-8") as stream:
+            data = self.yaml.load(stream)
+        actions = data.get("actions", [])
+        matches = [action for action in actions if action.get("name") == action_name]
+        if len(matches) != 1:
+            raise ValueError(f"Expected one '{action_name}' action in {path}")
+        return matches[0]["functions"]["kwargs"]["outputs"]["file"]
+
     def generate(self, model: str) -> tuple[list[Path], list[Path]]:
+        training_outputs = self._file_outputs(self.training_dir / "splitter.yml", "train_test_split")
+        retraining_outputs = self._file_outputs(self.retraining_dir / "splitter.yml", "train_test_split")
+        inference_outputs = self._file_outputs(self.inference_dir / "prepare_input.yml", "prepare_input_data")
+        context = {
+            "project": self.project_name,
+            "model": model,
+            "experiment_details": experiment_tracking_table(
+                self.yaml, self.inference_dir / "featurization.yml"
+            ),
+            "training_train_data": training_outputs["train"],
+            "training_test_data": training_outputs["test"],
+            "retraining_train_data": retraining_outputs["train"],
+            "retraining_test_data": retraining_outputs["test"],
+            "inference_data": inference_outputs["data"],
+        }
+        for key in ("training_train_data", "training_test_data", "retraining_train_data", "retraining_test_data", "inference_data"):
+            if not isinstance(context[key], str) or not context[key]:
+                raise ValueError(f"{key} must be a non-empty output file path")
+
         train_model_dir = self.training_dir / model
         inference_model_dir = self.inference_dir / model
         retrain_model_dir = self.retraining_dir / model
@@ -83,8 +114,6 @@ class ModelFileGenerator:
             raise FileExistsError(f"Model '{model}' already exists")
         else:
             promotion_model_dir.mkdir(parents=True)
-
-        context = {"project": self.project_name, "model": model}
 
         created_files = []
         updated_files = []

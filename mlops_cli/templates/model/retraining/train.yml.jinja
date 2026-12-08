@@ -42,9 +42,9 @@ actions:
           # currently supports file/databricks_table
           file:
             train:
-              data: /data/training/train.csv
+              data: {{ retraining_train_data | tojson }}
             test:
-              data: /data/training/test.csv
+              data: {{ retraining_test_data | tojson }}
             pipeline:
           databricks_table:
 
@@ -59,4 +59,4 @@ actions:
         process_name: {{ model }}_logging
         outputs:
           # currently supports databricks_table
-          databricks_table: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.experiment_tracking"
+          databricks_table: {{ experiment_details | tojson }}

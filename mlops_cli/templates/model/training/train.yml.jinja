@@ -39,9 +39,9 @@ actions:
           # currently supports file/databricks_table
           file:
             train:
-              data: /data/training/train.csv
+              data: {{ training_train_data | tojson }}
             test:
-              data: /data/training/test.csv
+              data: {{ training_test_data | tojson }}
             # Leave pipeline empty if the featurization pipeline is not needed at tuning time.
             pipeline:
           databricks_table:
@@ -62,9 +62,9 @@ actions:
           # currently supports file/databricks_table
           file:
             train:
-              data: /data/training/train.csv
+              data: {{ training_train_data | tojson }}
             test:
-              data: /data/training/test.csv
+              data: {{ training_test_data | tojson }}
             pipeline:
           databricks_table:
 
@@ -88,9 +88,9 @@ actions:
           # currently supports file/databricks_table
           file:
             train:
-              data: /data/training/train.csv
+              data: {{ training_train_data | tojson }}
             test:
-              data: /data/training/test.csv
+              data: {{ training_test_data | tojson }}
             # Path to the featurization pipeline .pkl — used to log it as an MLflow artifact.
             pipeline:
           databricks_table:
@@ -106,4 +106,4 @@ actions:
         process_name: {{ model }}_logging
         outputs:
           # currently supports databricks_table
-          databricks_table: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.experiment_tracking"
+          databricks_table: {{ experiment_details | tojson }}
