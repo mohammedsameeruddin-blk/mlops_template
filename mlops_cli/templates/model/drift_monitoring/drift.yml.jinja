@@ -77,8 +77,8 @@ actions:
           # TODO: Replace <test_incoming_features> with the Feature Store table for
           # INCOMING inference data (e.g., transaction_data_incoming_features).
           feature_table: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.<test_incoming_features>"
-          # Set to the current predictions table when enabling prediction drift.
-          predictions_table: null
+          # Predictions table written by the inference pipeline; change if customized.
+          predictions_table: "{% raw %}{{ env.MODEL_CATALOG_SCHEMA }}{% endraw %}.{{ model }}_predictions"
 
         thresholds:
           # Informational: percentage of drifted features that flags the model for attention.
